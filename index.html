@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <title>Авто-запуск SH3X в 3D</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #1a1a1a; font-family: sans-serif; }
+        #status { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: white; font-size: 20px; }
+    </style>
+</head>
+<body>
+    <div id="status">Завантаження та розпаковка проекту...</div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script type="module">
+        import * as THREE from 'https://cdn.skypack.dev/three@0.136.0';
+        import { OBJLoader } from 'https://cdn.skypack.dev/three@0.136.0/examples/jsm/loaders/OBJLoader.js';
+        import { OrbitControls } from 'https://cdn.skypack.dev/three@0.136.0/examples/jsm/controls/OrbitControls.js';
+
+        const statusEl = document.getElementById('status');
+
+        // 1. Налаштування 3D Сцени
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.5);
+        dirLight.position.set(10, 20, 10);
+        scene.add(dirLight);
+
+        camera.position.set(0, 5, 10);
+
+        // 2. Магія: качаємо .sh3x і розпаковуємо його на льоту
+        // ВАЖЛИВО: твій файл має називатися саме project.sh3x
+        fetch('project.sh3x')
+            .then(res => {
+                if (!res.ok) throw new Error("Не знайшов файл project.sh3x поруч з HTML!");
+                return res.blob();
+            })
+            .then(blob => JSZip.loadAsync(blob))
+            .then(zip => {
+                // Шукаємо всередині архіву файл моделі .obj
+                const objFile = Object.keys(zip.files).find(name => name.endsWith('.obj'));
+                if (!objFile) throw new Error("Всередині .sh3x немає 3D моделі!");
+                return zip.file(objFile).async("string");
+            })
+            .then(objText => {
+                // 3. Завантажуємо розпаковану модель в 3D сцену
+                statusEl.style.display = 'none';
+                const loader = new OBJLoader();
+                const object = loader.parse(objText);
+                
+                // Центруємо модель, щоб її було видно
+                const box = new THREE.Box3().setFromObject(object);
+                const center = box.getCenter(new THREE.Vector3());
+                object.position.sub(center);
+                
+                scene.add(object);
+            })
+            .catch(err => {
+                statusEl.innerText = "Помилка: " + err.message;
+                statusEl.style.color = '#ff4a4a';
+            });
+
+        // Анімація
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        // Адаптивність під розмір екрану
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
+
