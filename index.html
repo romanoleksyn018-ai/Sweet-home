@@ -5,65 +5,95 @@
     <title>Авто-запуск SH3X в 3D</title>
     <style>
         body { margin: 0; overflow: hidden; background: #1a1a1a; font-family: sans-serif; }
-        #status { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: white; font-size: 20px; }
+        #status { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: white; font-size: 20px; z-index: 10; }
     </style>
 </head>
 <body>
     <div id="status">Завантаження та розпаковка проекту...</div>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    
     <script type="module">
         import * as THREE from 'https://cdn.skypack.dev/three@0.136.0';
         import { OBJLoader } from 'https://cdn.skypack.dev/three@0.136.0/examples/jsm/loaders/OBJLoader.js';
+        import { MTLLoader } from 'https://cdn.skypack.dev/three@0.136.0/examples/jsm/loaders/MTLLoader.js';
         import { OrbitControls } from 'https://cdn.skypack.dev/three@0.136.0/examples/jsm/controls/OrbitControls.js';
 
         const statusEl = document.getElementById('status');
 
         // 1. Налаштування 3D Сцени
         const scene = new THREE.Scene();
-        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        scene.background = new THREE.Color(0x1a1a1a);
+        
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
         const renderer = new THREE.WebGLRenderer({ antialias: true });
         renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
         document.body.appendChild(renderer.domElement);
 
         const controls = new OrbitControls(camera, renderer.domElement);
-        scene.add(new THREE.AmbientLight(0xffffff, 0.8));
-        const dirLight = new THREE.DirectionalLight(0xffffff, 0.5);
-        dirLight.position.set(10, 20, 10);
-        scene.add(dirLight);
+        controls.enableDamping = true;
 
-        camera.position.set(0, 5, 10);
+        // Освітлення
+        scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+        const dirLight1 = new THREE.DirectionalLight(0xffffff, 0.6);
+        dirLight1.position.set(20, 40, 20);
+        scene.add(dirLight1);
+        const dirLight2 = new THREE.DirectionalLight(0xffffff, 0.3);
+        dirLight2.position.set(-20, 20, -20);
+        scene.add(dirLight2);
 
-        // 2. Магія: качаємо .sh3x і розпаковуємо його на льоту
-        // ВАЖЛИВО: твій файл має називатися саме project.sh3x
-        fetch('project.sh3x')
+        // 2. Завантаження та розпаковка Магаз.sh3x
+        // Назва файлу змінена точно під твій файл на GitHub
+        fetch('Магаз.sh3x')
             .then(res => {
-                if (!res.ok) throw new Error("Не знайшов файл project.sh3x поруч з HTML!");
+                if (!res.ok) throw new Error("Не знайдено файл Магаз.sh3x поруч з HTML!");
                 return res.blob();
             })
             .then(blob => JSZip.loadAsync(blob))
-            .then(zip => {
-                // Шукаємо всередині архіву файл моделі .obj
-                const objFile = Object.keys(zip.files).find(name => name.endsWith('.obj'));
-                if (!objFile) throw new Error("Всередині .sh3x немає 3D моделі!");
-                return zip.file(objFile).async("string");
-            })
-            .then(objText => {
-                // 3. Завантажуємо розпаковану модель в 3D сцену
+            .then(async (zip) => {
+                statusEl.innerText = "Обробка 3D геометрії...";
+                
+                // Шукаємо файли моделі та матеріалів всередині архіву
+                const objFileName = Object.keys(zip.files).find(name => name.endsWith('.obj'));
+                const mtlFileName = Object.keys(zip.files).find(name => name.endsWith('.mtl'));
+                
+                if (!objFileName) throw new Error("Всередині .sh3x немає файлу моделі (.obj)!");
+                
+                const objText = await zip.file(objFileName).async("string");
+                let materials = null;
+
+                // Якщо є матеріали, розпаковуємо їх
+                if (mtlFileName) {
+                    const mtlText = await zip.file(mtlFileName).async("string");
+                    const mtlLoader = new MTLLoader();
+                    materials = mtlLoader.parse(mtlText);
+                    materials.preload();
+                }
+
+                // Відображаємо модель на сцені
                 statusEl.style.display = 'none';
-                const loader = new OBJLoader();
-                const object = loader.parse(objText);
+                const objLoader = new OBJLoader();
+                if (materials) objLoader.setMaterials(materials);
                 
-                // Центруємо модель, щоб її було видно
+                const object = objLoader.parse(objText);
+                
+                // Автоматично центруємо та масштабуємо модель, щоб її точно було видно на екрані
                 const box = new THREE.Box3().setFromObject(object);
+                const size = box.getSize(new THREE.Vector3());
                 const center = box.getCenter(new THREE.Vector3());
-                object.position.sub(center);
                 
+                object.position.sub(center);
                 scene.add(object);
+
+                const maxDim = Math.max(size.x, size.y, size.z);
+                camera.position.set(maxDim, maxDim, maxDim);
+                controls.target.set(0, 0, 0);
             })
             .catch(err => {
                 statusEl.innerText = "Помилка: " + err.message;
                 statusEl.style.color = '#ff4a4a';
+                console.error(err);
             });
 
         // Анімація
@@ -74,7 +104,7 @@
         }
         animate();
 
-        // Адаптивність під розмір екрану
+        // Оновлення розмірів при зміні екрану смартфона
         window.addEventListener('resize', () => {
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
@@ -83,4 +113,5 @@
     </script>
 </body>
 </html>
+
 
